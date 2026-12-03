@@ -1,0 +1,5 @@
+.wheelhouse/*.whl
+__pycache__/
+*.pyc
+.data/
+.venv/

@@ -1,0 +1,13 @@
+name: momentraster-265
+services:
+  workbench:
+    image: momentraster:265
+    build: .
+    network_mode: bridge
+    init: true
+    ports:
+      - "127.0.0.1:${MOMENTRASTER_HOST_PORT:-20665}:8080"
+    volumes:
+      - originals:/data
+volumes:
+  originals:

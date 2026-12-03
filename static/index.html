@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>MomentRaster</title>
+<link rel="stylesheet" href="/static/desk.css">
+<script defer src="/static/desk.js"></script>
+</head>
+<body>
+<header class="top">
+  <a href="/" class="wordmark"><span class="pulse" aria-hidden="true"><i></i><i></i><i></i><i></i></span>MomentRaster</a>
+  <span class="instrument">Magnetic induction imaging</span>
+  <div class="topnav">
+    <button type="button" id="open-originals">Acquisitions</button>
+    <button type="button" id="open-findings">Saved findings</button>
+  </div>
+</header>
+<main>
+  <div class="study">
+    <div><p class="study-kind" id="study-kind">Synthetic teaching capture</p><h1 id="study-title">Opening the tagged sheet…</h1></div>
+    <div class="study-actions"><a id="get-original" hidden>Download native</a><span id="study-identity"></span></div>
+  </div>
+  <div class="workbench">
+    <section class="left-controls" aria-label="Instrument control">
+      <h2>Measure</h2>
+      <nav id="core-modes" aria-label="Core instrument operations"></nav>
+      <details>
+        <summary>Instrument checks</summary>
+        <nav id="supplemental" aria-label="Additional instrument operations"></nav>
+      </details>
+    </section>
+    <section class="inspection" aria-label="Physical measurement">
+      <div class="map-card">
+        <header class="panel-heading">
+          <div><h2 id="operation-title">Quantitative mass</h2><p id="operation-help">Loading the physical signal and surveyed field zero.</p></div>
+          <label id="layer-control" hidden>Layer<select id="layer-selector"></select></label>
+        </header>
+        <div class="display" id="physical-display"><div class="waiting">Reading local acquisition…</div></div>
+        <footer id="physical-foot"><span id="point-readout"></span><span id="layer-unit"></span></footer>
+      </div>
+      <div class="result-actions" id="result-actions"></div>
+      <div id="reports"></div>
+    </section>
+    <aside class="properties" aria-label="Measurement settings and receipts">
+      <div class="property-card">
+        <h2>Settings</h2>
+        <form id="settings-form"><div id="settings-body"></div><button class="primary" type="submit" id="measure">Run measurement</button></form>
+      </div>
+      <div class="property-card"><h2>Measured checks</h2><div id="measured-checks"><p>Waiting for the first result.</p></div></div>
+    </aside>
+  </div>
+</main>
+<div id="message" role="status" aria-live="polite"></div>
+<dialog id="originals-dialog">
+  <div class="dialog-title"><h2>Open an acquisition</h2><form method="dialog"><button type="submit" aria-label="Close acquisitions">×</button></form></div>
+  <label class="file-choice">Import native induction ZIP<input id="upload-source" type="file" accept=".zip,application/zip"></label>
+  <h3>Teaching acquisitions</h3><div id="example-list" class="original-list"></div>
+  <h3>Local originals</h3><div id="original-list" class="original-list"></div>
+</dialog>
+<dialog id="findings-dialog">
+  <div class="dialog-title"><h2>Saved measurements</h2><form method="dialog"><button type="submit" aria-label="Close saved measurements">×</button></form></div>
+  <div id="retained" class="original-list"></div>
+  <details class="details">
+    <summary>Verify saved evidence ZIP</summary>
+    <label class="file-choice">Measured evidence<input id="upload-evidence" type="file" accept=".zip,application/zip"></label>
+    <label class="inline"><input id="replay-exchange" type="checkbox"> Restore and recalculate in this library</label>
+    <pre id="exchange-report"></pre>
+  </details>
+</dialog>
+<dialog id="save-dialog">
+  <div class="dialog-title"><h2>Save physical measurement</h2><form method="dialog"><button type="submit" aria-label="Close save form">×</button></form></div>
+  <form id="save-form">
+    <label>Finding name<input id="record-name" maxlength="132" required></label>
+    <label>Observation notes<textarea id="record-notes" maxlength="1800" rows="4"></textarea></label>
+    <button type="submit" class="primary">Save finding</button>
+  </form>
+</dialog>
+</body>
+</html>
