@@ -23,6 +23,9 @@ def map_entries(measurement):
     for parent in ('images','actual_point_responses'):
         found.update({name:r for name,r in measurement.get(parent,{}).items()
                       if isinstance(r,dict) and {'image','support','x_mm','y_mm'}<=set(r)})
+    ledger=measurement.get('actual_physical_seat_ledger')
+    if isinstance(ledger,dict) and isinstance(ledger.get('seat_ledger_image'),dict):
+        found['seat_ledger_image']=ledger['seat_ledger_image']
     return found
 
 

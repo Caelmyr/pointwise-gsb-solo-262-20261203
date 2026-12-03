@@ -3,11 +3,13 @@
 from dataclasses import dataclass
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
+import re
 
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 
 from .archive import (MAX_ARCHIVE_BYTES, checksum, decode_array, decode_supported, encode_json, parse_json, read)
+from .field_seat import MAX_FIELD_SEAT_BYTES, parse_field_seat
 from .library import SAFE_REPORT, token
 from .map_bundle import SpatialMap
 from .units import Invalid, sequence, table
@@ -17,6 +19,8 @@ MAX_EXCHANGE_BYTES=93*1024**2
 MAX_EXPANDED_BYTES=134*1024**2
 RECEIPT_PATH='measurement.json'
 KNOW_MAP=('map/physical.png','map/values.csv','map/spatial.json','map/values.npy','map/support.npy','map/x_mm.npy','map/y_mm.npy')
+FIELD_SEAT_RE=re.compile(r'field-seat/\d+-fieldseat-[0-9a-f]{24}\.npz\Z')
+RETURN_ORIGINAL_RE=re.compile(r'return-originals/\d+-induction-[0-9a-f]{24}\.zip\Z')
 
 
 def _load(container,name,literal_cap):
@@ -71,10 +75,14 @@ class Packet:
     result: dict
     originals: tuple
     map_proof: dict | None
+    field_seats: tuple = ()
+    return_originals: tuple = ()
 
     def public(self):
         return {'exchange_sha256':self.bundle_hash,'actual_request':self.recipe,'measured_record':self.result,
                 'native_sources':[one.public() for one in self.originals],'exact_numeric_image':self.map_proof,
+                'field_seat_sources':[{k:v for k,v in one.items() if k!='raw'} for one in self.field_seats],
+                'return_capture_sources':[{k:v for k,v in one.items() if k!='raw'} for one in self.return_originals],
                 'passed_kept_bytes':True}
 
     def restore(self,library):
@@ -83,6 +91,12 @@ class Packet:
             record,_=library.ingest(item.name,item.raw)
             if record.id!=item.id:
                 raise Invalid('The receiving physical library and original archive identities disagree.')
+        for item in self.return_originals:
+            record,_=library.ingest(item['retained_name'],item['raw'])
+            if record.id!=item['native_archive_id']:
+                raise Invalid('The return capture identity disagrees with the exchanged archive.')
+        for item in self.field_seats:
+            library.ingest_field_seat(item['retained_name'],item['raw'])
         retake=execute(library,self.recipe)
         outcome=retake.imprint
         identity=outcome['id']
@@ -130,6 +144,45 @@ def _organized_map(container,desired,measurement):
             'exact_exported_shape':[len(y),len(x)]}
 
 
+def _verify_field_seats(container,declared):
+    if not isinstance(declared,list) or not 0<=len(declared)<=16:
+        raise Invalid('The field-seat evidence list must contain between zero and sixteen originals.')
+    checked=[]
+    for row in declared:
+        entry=table(row,'Field-seat evidence')
+        path=entry.get('member_path')
+        if not isinstance(path,str) or not FIELD_SEAT_RE.fullmatch(path):
+            raise Invalid('A field-seat member must live under field-seat/ with its repository id.')
+        payload=_load(container,path,MAX_FIELD_SEAT_BYTES)
+        if checksum(payload)!=_digest(entry.get('sha256'),'Field-seat original'):
+            raise Invalid('A field-seat original differs from its recorded digest.')
+        record=parse_field_seat(payload)
+        if record.id!=entry.get('field_seat_id'):
+            raise Invalid('The field-seat repository identity does not match its parsed original.')
+        checked.append({'field_seat_id':record.id,'kind':record.kind,'side':record.facts['side'],
+                        'native_scan_id':record.facts['native_scan_id'],
+                        'retained_name':entry.get('retained_name'),'raw':payload})
+    return checked
+
+
+def _verify_return_archives(container,declared):
+    if not isinstance(declared,list) or not 0<=len(declared)<=2:
+        raise Invalid('At most two same-plate return captures can accompany a measurement bundle.')
+    checked=[]
+    for row in declared:
+        entry=table(row,'Return capture evidence')
+        path=entry.get('member_path')
+        if not isinstance(path,str) or not RETURN_ORIGINAL_RE.fullmatch(path):
+            raise Invalid('A return capture must live under return-originals/ with its repository id.')
+        payload=_load(container,path,MAX_ARCHIVE_BYTES)
+        report=read(payload)
+        if report.content!=_digest(entry.get('sha256'),'Return native original') or report.id!=entry.get('native_archive_id'):
+            raise Invalid('The return capture differs from its recorded bundle digest.')
+        checked.append({'native_archive_id':report.id,'retained_name':str(entry.get('retained_name')),
+                        'visit':report.visit,'raw':payload})
+    return checked
+
+
 def verify_bundle(binary):
     if not 0<len(binary)<=MAX_EXCHANGE_BYTES:
         raise Invalid('Choose a saved physical evidence ZIP up to 93 MiB.')
@@ -140,7 +193,7 @@ def verify_bundle(binary):
     with containing as container:
         gathered=container.infolist()
         names={x.filename for x in gathered}
-        if len(gathered)>17 or len(names)!=len(gathered) or sum(x.file_size for x in gathered)>MAX_EXPANDED_BYTES:
+        if len(gathered)>33 or len(names)!=len(gathered) or sum(x.file_size for x in gathered)>MAX_EXPANDED_BYTES:
             raise Invalid('Repeated evidence members or excessive expanded physical data.')
         structure=table(parse_json(_load(container,'manifest.json',450_000),'Measurement bundle manifest'),'Measurement evidence manifest')
         if structure.get('archive_version')!='momentraster-measurement/1':
@@ -162,7 +215,12 @@ def verify_bundle(binary):
         if ids!=outcome.get('source_ids') or ids!=[x for x in (operation.get('primary'),operation.get('secondary')) if x]:
             raise Invalid('The exact physical archives do not match the saved request roles.')
         generated=table(structure.get('spatial_products_sha256'),'Exchanged exact spatial report identity')
-        if names!={'manifest.json',RECEIPT_PATH}|{one.file for one in anchors}|set(generated):
+        field_seats=_verify_field_seats(container,structure.get('field_seat_originals',[]))
+        returns=_verify_return_archives(container,structure.get('return_capture_originals',[]))
+        extra={row.get('member_path') for row in structure.get('field_seat_originals',[])}|{
+            row.get('member_path') for row in structure.get('return_capture_originals',[])}
+        expected_names={'manifest.json',RECEIPT_PATH}|{one.file for one in anchors}|set(generated)|extra
+        if names!=expected_names:
             raise Invalid('The delivered archive includes undeclared raw or physical report members.')
-        science=_organized_map(container,generated,report)
-    return Packet(checksum(binary),operation,outcome,anchors,science)
+        science=_organized_map(container,generated,report) if generated else None
+    return Packet(checksum(binary),operation,outcome,anchors,science,tuple(field_seats),tuple(returns))

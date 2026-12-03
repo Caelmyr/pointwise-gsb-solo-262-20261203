@@ -123,6 +123,19 @@ def create_app(root=None):
         filename,raw=store.native_bytes(identity)
         return down(raw,'application/zip',filename)
 
+    @app.get('/api/field-seats')
+    def field_seat_list():
+        return jsonify({'field_seats':store.field_seats()})
+
+    @app.post('/api/field-seats')
+    def field_seat_import():
+        raw=request.files.get('source')
+        if raw is None or not raw.filename:
+            raise Invalid('Choose one independent Hall calibration track or service excitation .npz original.')
+        data=raw.stream.read(4*1024**2+1)
+        kept=store.ingest_field_seat(raw.filename,data)
+        return jsonify({'field_seat':kept.public()}),201
+
     @app.post('/api/measure')
     def observe():
         chosen=controls()

@@ -86,3 +86,9 @@ dialog h3{font-size:.83rem;margin:12px 0 5px}
 @media(max-width:1050px){.workbench{grid-template-columns:170px minmax(300px,1fr) 205px;gap:10px}.properties h2{padding:10px}.left-controls .mode{padding:7px 5px}}
 @media(max-width:830px){.workbench{grid-template-columns:155px minmax(0,1fr)}.properties{grid-column:2;grid-template-columns:1fr 1fr}.display{min-height:240px}}
 @media(max-width:620px){.instrument{display:none}.top{padding:0 9px;gap:6px;height:55px}.wordmark{font-size:1.07rem}.topnav button{font-size:.7rem;padding:6px}.workbench{display:block}.left-controls{margin-bottom:9px}.left-controls h2{display:none}.left-controls nav{display:flex;overflow:auto;padding:5px}.mode{white-space:nowrap;gap:3px}.properties{margin-top:10px;grid-template-columns:1fr}.study{align-items:start}.study-actions{display:none}.display{min-height:190px}.panel-heading{padding:12px}.panel-heading p{font-size:.74rem}}
+.seat-ledger{display:grid;gap:9px;padding:9px;border:1px solid #e3e8f7;border-radius:8px;background:#f8faff}
+.seat-ledger h4{font-size:.74rem;color:#3f5689;margin:4px 0 0}
+.seat-return{display:grid;gap:9px;padding:9px;border:1px dashed #c6d2f0;border-radius:8px;background:#f2f5ff}
+.seat-card table{font-size:.72rem}
+.seat-scope{font-weight:700;color:#204cb2}
+.seat-card td:first-child{font-weight:650}

@@ -11,7 +11,7 @@ const layerNames = {total_mass_image:"All material",overall_sensitivity:"Source 
   prior_common:"First visit",current_common:"Independent return",physically_sharing:"Common observation",
   difference_image:"Direction difference",increasing_image:"Increasing x",decreasing_image:"Decreasing x",
   actual_focus_response_image:"Point response",relative_sensitivity_image:"Relative sensitivity",
-  actual_camera_frame:"Survey camera original"};
+  actual_camera_frame:"Survey camera original",seat_ledger_image:"Apparent seat ledger map"};
 const positive = [[21,29,67],[38,50,110],[49,92,158],[60,155,185],[140,211,195],[249,232,161]];
 const signed = [[62,48,141],[90,118,191],[167,196,230],[232,234,248],[243,177,144],[219,120,82],[137,45,70]];
 
@@ -52,6 +52,7 @@ function selected(){return active.catalog.find(v=>v.id===active.mode);}
 function optionLabel(key){return layerNames[key]||key.replaceAll("_"," ").replaceAll("-"," ");}
 function download(label,url,klass="flat") {const a=text("a",label,klass);a.href=url;a.download="";return a;}
 async function sourceList() {active.store=(await api("/api/originals")).sources;}
+async function fieldSeatList() {fieldSeatStore=(await api("/api/field-seats")).field_seats;}
 function showStudy() {
   const src=active.source;
   byId("study-title").textContent=src?.title||"Open a native induction acquisition";
@@ -93,12 +94,89 @@ const jsonChoices={
   harmonic_windows:["Compared harmonic orders",null],
   placements:["Known material placements",null],
 };
+let fieldSeatStore=[];
 function jsonField(id,value) {
   const [label,initial]=jsonChoices[id];
   const wrap=text("details",null,"details"), t=text("textarea");t.id="set-"+id;t.rows=4;
   t.value=value===undefined ? initial===null ? "" : JSON.stringify(initial,null,2) : JSON.stringify(value,null,2);
   const header=text("summary",label), forText=text("label","JSON");forText.append(t);
   wrap.append(header,forText);return wrap;
+}
+function fieldSeatChoices(side,kind){
+  const src=active.source;
+  return fieldSeatStore.filter(x=>x.side===side&&x.kind===kind)
+    .map(x=>[x.identity,`${x.source_name} · ${x.paired_scan_id.slice(-6)}`]);
+}
+function seatSelect(label,id,side,kind,old){
+  const holder=text("label",label),choices=text("select");choices.id="set-"+id;
+  choices.append(new Option("Not retained (pending)",""));
+  for(const [value,name] of fieldSeatChoices(side,kind)){const opt=text("option",name);opt.value=value;choices.append(opt);}
+  if(old)choices.value=old;
+  holder.append(choices);return holder;
+}
+function seatLedgerControls(old={}){
+  const wrap=text("details",null,"details");wrap.id="field-seat-controls";
+  const o=old.field_seat||{};
+  const header=text("summary","Actual physical seat ledger (independent Hall)");
+  const body=text("div",null,"seat-ledger");
+  const lock=select("Locked calibration track (one per shift)","fs-locked",
+    [["west","West track → west seat only"],["east","East track → east seat only"]],o.locked_track||"west");
+  body.append(lock);
+  const compare=text("label","Compare opposite track without signing");
+  const cb=text("input");cb.type="checkbox";cb.id="set-fs-compare";cb.checked=!!o.compare_other_track;
+  compare.prepend(cb);body.append(compare);
+  const band=field("Drive frequency (Hz)","fs-band","number",o.band_hz??1700,{min:5,max:120000,step:1});
+  body.append(band);
+  body.append(text("h4","Calibration tracks (same native scan)"));
+  body.append(grouped(
+    seatSelect("West track","fs-west-track","west","off-axis-calibration-track",o.west_track),
+    seatSelect("East track","fs-east-track","east","off-axis-calibration-track",o.east_track)));
+  body.append(text("h4","Service excitation readbacks"));
+  body.append(grouped(
+    seatSelect("West service piece","fs-west-service","west","service-excitation-readback",o.service_pieces?.west),
+    seatSelect("East service piece","fs-east-service","east","service-excitation-readback",o.service_pieces?.east)));
+  const rr=o.return_recheck||{};
+  const re=text("label","Independent return recheck (second bag, same plate)");
+  const rcb=text("input");rcb.type="checkbox";rcb.id="set-fs-return";rcb.checked=!!old.field_seat?.return_recheck;
+  re.prepend(rcb);body.append(re);
+  const rbox=text("div",null,"seat-return");rbox.id="fs-return-box";rbox.hidden=!rcb.checked;
+  rcb.addEventListener("change",()=>{rbox.hidden=!rcb.checked;});
+  const src=active.source;
+  const otherStores=active.store.filter(x=>x.identity!==src.archive_id)
+    .map(x=>[x.identity,`${x.title} · ${x.visit}`]);
+  rbox.append(select("Return capture","fs-return-secondary",[["","Choose return capture"],...otherStores],rr.secondary));
+  rbox.append(grouped(
+    seatSelect("Return west track","fs-r-west-track","west","off-axis-calibration-track",rr.west_track),
+    seatSelect("Return east track","fs-r-east-track","east","off-axis-calibration-track",rr.east_track)));
+  rbox.append(grouped(
+    seatSelect("Return west service","fs-r-west-service","west","service-excitation-readback",rr.service_pieces?.west),
+    seatSelect("Return east service","fs-r-east-service","east","service-excitation-readback",rr.service_pieces?.east)));
+  rbox.append(field("Apparent mass difference limit (mg)","fs-mass-limit","number",rr.mass_difference_limit_mg??0.07,
+    {min:0.002,max:100,step:"any"}));
+  body.append(rbox);
+  wrap.append(header,body);
+  return wrap;
+}
+function readSeatLedger(){
+  const enabled=byId("field-seat-controls");
+  if(!enabled)return undefined;
+  const val=id=>byId(id)?.value||"";
+  const ledger={
+    locked_track:byId("set-fs-locked").value,
+    compare_other_track:byId("set-fs-compare").checked,
+    band_hz:Number(byId("set-fs-band").value),
+    west_track:val("set-fs-west-track"),east_track:val("set-fs-east-track"),
+    service_pieces:{west:val("set-fs-west-service"),east:val("set-fs-east-service")},
+  };
+  if(byId("set-fs-return").checked){
+    ledger.return_recheck={
+      secondary:val("set-fs-return-secondary"),
+      west_track:val("set-fs-r-west-track"),east_track:val("set-fs-r-east-track"),
+      service_pieces:{west:val("set-fs-r-west-service"),east:val("set-fs-r-east-service")},
+      mass_difference_limit_mg:Number(byId("set-fs-mass-limit").value),
+    };
+  }
+  return ledger;
 }
 function drawControls(old={},sibling=null) {
   const current=selected(),src=active.source;
@@ -153,6 +231,7 @@ function drawControls(old={},sibling=null) {
     ];
     form.push(jsonField(name,default_));
   }
+  if(current.id==="mass")form.push(seatLedgerControls(old.field_seat?old.field_seat:{}));
   byId("settings-body").replaceChildren(...form);
 }
 function getInput(){
@@ -165,6 +244,10 @@ function getInput(){
       try{result[name]=JSON.parse(value);}catch{throw Error(`${jsonChoices[name][0]} needs valid JSON.`);}
     }else if(["row","through","inverse_cap","frame","point_radius","phase_limit_deg","minimum","upper","sample","maximum","probability"].includes(name))result[name]=Number(value);
     else result[name]=value;
+  }
+  if(active.mode==="mass"){
+    const ledger=readSeatLedger();
+    if(ledger!==undefined)result.field_seat=ledger;
   }
   return result;
 }
@@ -208,8 +291,8 @@ async function operate(event){
 function layers(data){
   const maps={};
   for(const [name,value] of Object.entries(data))if(value&&typeof value==="object"&&Array.isArray(value.support)&&(Array.isArray(value.image)||Array.isArray(value.values)))maps[name]=value;
-  for(const collection of ["images","actual_point_responses"])for(const [name,value] of Object.entries(data[collection]||{}))
-    if(Array.isArray(value.image)&&Array.isArray(value.support))maps[name]=value;
+  for(const collection of ["images","actual_point_responses","actual_physical_seat_ledger"])for(const [name,value] of Object.entries(data[collection]||{}))
+    if(value&&typeof value==="object"&&Array.isArray(value.image)&&Array.isArray(value.support))maps[collection==="actual_physical_seat_ledger"?"seat_ledger_image":name]=value;
   return maps;
 }
 function colorat(value,palette){
@@ -306,8 +389,70 @@ function table(label,heading,rows){
   rows.forEach(values=>{const row=text("tr");values.forEach(value=>row.append(text("td",displayNumber(value,6))));body.append(row);});
   sheet.append(header,body);view.append(text("h3",label),sheet);return view;
 }
+function statusGlyph(status){
+  if(status==="signed"||status==="return recheck qualified")return "✓";
+  if(String(status).startsWith("rejected"))return "✗";
+  return "◔";
+}
+function seatLedgerCard(q){
+  const ledger=q.actual_physical_seat_ledger;
+  if(!ledger)return null;
+  const card=text("div",null,"report-card seat-card");
+  card.append(text("h3","Actual physical seat ledger"));
+  const scope=ledger.shift_signable_scope;
+  card.append(text("p",`Locked track: ${ledger.locked_calibration_track} · opposite seat owed: ${ledger.opposite_track_owed}`,
+    "seat-scope"));
+  card.append(text("p",`Fully signed this shift: ${scope.fully_signed_seats.join(", ")||"none"}`
+    +(scope.pending_owed_items.length?` · pending: ${scope.pending_owed_items.map(x=>x.seat).join(", ")}`:"")
+    +(scope.rejected_items.length?` · rejected: ${scope.rejected_items.map(x=>x.seat).join(", ")}`:"")));
+  const appRows=Object.entries(ledger.apparent_seat_measurements).map(([side,v])=>
+    [side,v.apparent_x_mm,v.apparent_mass_mg,v.peak_cell_x_mm,v.contributing_cell_count]);
+  card.append(table("Apparent seat positions and mass (native map)",
+    ["Seat","Apparent x (mm)","Apparent mass (mg)","Peak cell x (mm)","Cells"],appRows));
+  const phys=[];
+  for(const side of ["west","east"]){
+    const row=ledger.physical_seat_ledger[side];
+    if(row.physical_x_interval_mm){
+      phys.push([`${side} ${statusGlyph(row.status)}`,row.physical_x_interval_mm,row.seat_position_limit_mm,
+        row.seat_position_qualified,row.physical_mass_interval_mg,row.minimum_physical_mass_mg,row.physical_mass_qualified,
+        row.observed_off_axis_residual_mean_mT.toFixed(4),row.supporting_track_id.slice(-8)]);
+    }else{
+      phys.push([`${side} ${statusGlyph(row.status)}`,"—","—","—","—","—","—",
+        row.observed_off_axis_residual_mean_mT?.toFixed(4)??"—",row.decision_reason||row.status]);
+    }
+  }
+  card.append(table("Physical seat recovery from the locked Hall track",
+    ["Seat","Physical x interval (mm)","x limit","x ok","Physical mass interval (mg)","min mass","mass ok","residual mean (mT)","track"],phys));
+  const svc=Object.entries(ledger.service_excitation).map(([side,v])=>
+    [`${side} ${statusGlyph(v.status)}`,v.native_scan_id?v.native_scan_id.slice(-6):"—",
+     v.window_supported_samples??"—",v.signed_window_field_mT??"—",v.required_signed_field_mT??"—",
+     v.independent_open_zero_mean_code??"—",v.decision_reason||v.status]);
+  card.append(table("Service excitation signed field (work-card window, own zero code)",
+    ["Seat","Scan","Window n","Field (mT)","Required (mT)","Zero mean (code)","Decision"],svc));
+  if(ledger.track_comparison){
+    const rows=Object.values(ledger.track_comparison.both_tracks_evaluated_separately).map(v=>{
+      const e=v.evaluation;
+      return [v.seat,v.available?(e.physical_x_interval_mm?.map(x=>x.toFixed(3)).join(" to ")):"—",
+        v.available?e.status:v.reason];
+    });
+    card.append(table("Same-plate two-track comparison (only the locked track signs)",
+      ["Track","Physical x interval (mm)","Status"],rows));
+  }
+  const rr=ledger.same_plate_return_recheck;
+  if(rr){
+    const rows=Object.values(rr.per_seat_recheck).map(v=>
+      [v.seat,v.return_apparent_x_mm,v.apparent_x_difference_mm,v.apparent_position_qualified,
+       v.return_apparent_mass_mg,v.apparent_mass_difference_mg,v.apparent_mass_qualified,
+       v.physical_recheck.status,v.service_excitation_recheck.status,
+       statusGlyph(v.return_seat_qualified?"signed":"pending")]);
+    card.append(table(`Independent return recheck · ${rr.return_visit}`,
+      ["Seat","Return x (mm)","Δx (mm)","x ok","Return mass (mg)","Δmass (mg)","mass ok","Physical","Service","Final"],rows));
+  }
+  return card;
+}
 function detailed(q){
   const pieces=[];
+  if(q.actual_physical_seat_ledger)pieces.push(seatLedgerCard(q));
   if(q.inferred_mass_and_features)pieces.push(table("Recovered material",["Material","Total mass (mg)","Peak cells","Qualified cells"],
     q.inferred_mass_and_features.map(m=>[m.physical_material.material_id,m.recovered_total_mass_mg,m.potential_detected_peaks.length,m.qualified_image_cells])));
   if(q.row_validations)pieces.push(table("Independent Hall validation",["Survey y (mm)","Usable receiver samples","Observed error (mm)","State"],
@@ -476,16 +621,25 @@ async function importExchange(event){
     await sourceList();
   }catch(error){output.textContent=error.message;}finally{input.value="";}
 }
+async function importFieldSeat(event){
+  const input=event.target,file=input.files[0];if(!file)return;
+  try{
+    const form=new FormData();form.append("source",file);
+    const response=await api("/api/field-seats",{method:"POST",body:form});
+    await fieldSeatList();notify("Retained independent Hall original: "+response.field_seat.field_seat_id);
+  }catch(error){notify(error.message);}finally{input.value="";}
+}
 async function begin(){
   byId("open-originals").addEventListener("click",browseOriginals);
   byId("open-findings").addEventListener("click",browseFindings);
   byId("upload-source").addEventListener("change",importOriginal);byId("upload-evidence").addEventListener("change",importExchange);
+  byId("upload-field-seat").addEventListener("change",importFieldSeat);
   byId("settings-form").addEventListener("submit",operate);byId("save-form").addEventListener("submit",save);
   byId("layer-selector").addEventListener("change",event=>{active.layer=event.target.value;presentation();actionBar();});
   try{
     const app=await api("/api/desk");active.names=app.examples;
     active.catalog=[...app.views.core,...app.views.additional.map(x=>({...x,extra:true}))];
-    await sourceList();
+    await sourceList();await fieldSeatList();
     const deep=location.pathname.match(/^\/retained\/(capture-[a-f0-9]{32})$/);
     if(deep)await reopen(deep[1]);
     else{active.source=await example("bench-sheet");showStudy();modes();drawControls();await operate();}

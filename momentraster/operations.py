@@ -17,6 +17,7 @@ from .relaxometry import compare_harmonic_order, harmonic_relaxation
 from .reference import independent_reference_sweep, material_report
 from .resolution import observed_site_correlation,resolution_image,trajectory_coverage
 from .return_check import review_return
+from .seat_ledger import build_seat_ledger
 from .spatial_mass import high_mass_regions, inspect_section, region_mass
 from .spectral import frequency_transfer, solve_spectral
 from .tracking import Geometry, reconcile_landmarks
@@ -59,7 +60,7 @@ CORE=(
     View('relaxation','Relaxation recovery','Restore a physically bounded causal response supported by the independent material calibration.',
          ('band','material','gridding','through','inverse_cap'),False,'image'),
     View('mass','Quantitative mass','Resolve a nonnegative sheet map with actual waveform and independent holdout evidence.',
-         ('band','fit','metrology'),False,'total_mass_image'),
+         ('band','fit','metrology','field_seat'),False,'total_mass_image'),
     View('multi-band','Frequency separation','Fit one common material image across real frequency drives and predict an untouched specimen frequency.',
          ('fit','fitted_bands'),False,'total_mass_image'),
     View('return','Independent return','Reconstruct each visit from its own sources and compare unseen cross-site response.',
@@ -152,7 +153,7 @@ def assign(native,raw):
     return band,sweep,row,coil
 
 
-def _raw(native,settings,unused):
+def _raw(native,settings,unused,repository=None):
     band,sweep,row,coil=assign(native,settings)
     capture=Receive(native,band)
     lines=capture.line(sweep,row,coil)
@@ -162,7 +163,7 @@ def _raw(native,settings,unused):
             'active_frequency':native.drives[band].public()}
 
 
-def _track(native,settings,unused):
+def _track(native,settings,unused,repository=None):
     band,sweep,row,_=assign(native,settings)
     geometry=Geometry(native,band)
     actual=geometry.sweep(sweep)
@@ -172,12 +173,12 @@ def _track(native,settings,unused):
                                    'row_station_mm':native.parts['row_station_mm'].tolist(),'unit':'mm/s'}}
 
 
-def _harmonics(native,settings,unused):
+def _harmonics(native,settings,unused,repository=None):
     f,d,r,c=assign(native,settings)
     return actual_harmonics(native,f,d,r,c,settings.get('through',9))
 
 
-def _blank(native,options,unused):
+def _blank(native,options,unused,repository=None):
     f,d,r,c=assign(native,options)
     receiver=Receive(native,f)
     return {'selected_native_blank':receiver.line(d,r,c).public(),
@@ -186,138 +187,139 @@ def _blank(native,options,unused):
             'all_physically_held_receivers':receiver.blank_device()}
 
 
-def _reference(native,options,unused):
+def _reference(native,options,unused,repository=None):
     band=native.band(options.get('band'))[0]
     material=native.material(options.get('material'))[0]
     return material_report(native,band,material)
 
 
-def _xspace(native,options,unused):
+def _xspace(native,options,unused,repository=None):
     return xspace_report(native,native.band(options.get('band'))[0],options.get('gridding'))
 
 
-def _relax(native,options,unused):
+def _relax(native,options,unused,repository=None):
     f=native.band(options.get('band'))[0]
     return compensated_xspace(native,f,options.get('material'),options.get('gridding'),
                               options.get('through',13),options.get('inverse_cap',4.5))
 
 
-def _mass(native,options,unused):
+def _mass(native,options,unused,repository=None):
     f=native.band(options.get('band'))[0]
     core=reconstruct(native,f,options.get('fit'))
     bar=core.public()
-    if 'metrology' not in options:
-        return bar
-    chosen=setting_fields(options['metrology'],('polygon_mm','section_mm','connected_regions'),'Physical image quantification')
-    if 'polygon_mm' in chosen:
-        bar['actual_physical_region_mass']=region_mass(core,chosen['polygon_mm'])
-    if 'section_mm' in chosen:
-        path=chosen['section_mm']
-        if not isinstance(path,list) or len(path)!=2:
-            raise Invalid('Choose two actual endpoints in mm for the mass section.')
-        bar['actual_physical_section']=inspect_section(core,*path)
-    if 'connected_regions' in chosen:
-        controls=setting_fields(chosen['connected_regions'],('minimum_mg','minimum_area_mm2','minimum_sites'),'Connected specimen regions')
-        bar['physical_connected_regions']=high_mass_regions(core,**controls)
+    if 'metrology' in options:
+        chosen=setting_fields(options['metrology'],('polygon_mm','section_mm','connected_regions'),'Physical image quantification')
+        if 'polygon_mm' in chosen:
+            bar['actual_physical_region_mass']=region_mass(core,chosen['polygon_mm'])
+        if 'section_mm' in chosen:
+            path=chosen['section_mm']
+            if not isinstance(path,list) or len(path)!=2:
+                raise Invalid('Choose two actual endpoints in mm for the mass section.')
+            bar['actual_physical_section']=inspect_section(core,*path)
+        if 'connected_regions' in chosen:
+            controls=setting_fields(chosen['connected_regions'],('minimum_mg','minimum_area_mm2','minimum_sites'),'Connected specimen regions')
+            bar['physical_connected_regions']=high_mass_regions(core,**controls)
+    if 'field_seat' in options:
+        bar['actual_physical_seat_ledger']=build_seat_ledger(repository,native,options)
     return bar
 
 
-def _multiband(native,options,unused):
+def _multiband(native,options,unused,repository=None):
     return solve_spectral(native,options.get('fit'),options.get('fitted_bands')).public()
 
 
-def _return(native,options,other):
+def _return(native,options,other,repository=None):
     return review_return(native,other,native.band(options.get('band'))[0],options.get('fit'),options.get('return_scope'))
 
 
-def _direction(native,options,unused):
+def _direction(native,options,unused,repository=None):
     return direction_comparison(native,native.band(options.get('band'))[0],options.get('gridding'))
 
 
-def _res(native,options,unused):
+def _res(native,options,unused,repository=None):
     return resolution_image(native,native.band(options.get('band'))[0],options.get('point_mm',[0.,0.]),
                             options.get('material'),options.get('fit'))
 
 
-def _cover(native,options,unused):
+def _cover(native,options,unused,repository=None):
     return trajectory_coverage(native,native.band(options.get('band'))[0],options.get('fit'))
 
 
-def _photo(native,options,unused):
+def _photo(native,options,unused,repository=None):
     return inspect_camera(native,options.get('frame',0),options.get('point_radius',1.4))
 
 
-def _coil(native,options,unused):
+def _coil(native,options,unused,repository=None):
     f,d,r,c=assign(native,options)
     return receiver_agreement(native,f,d,r,options.get('through',9))
 
 
-def _condition(native,options,unused):
+def _condition(native,options,unused,repository=None):
     return observed_site_correlation(native,native.band(options.get('band'))[0],options.get('sites'),options.get('fit'))
 
 
-def _time(native,options,unused):
+def _time(native,options,unused,repository=None):
     f,d,r,c=assign(native,options)
     return time_recovery_report(native,f,d,r,c,native.material(options.get('material'))[0],options.get('through',13),options.get('inverse_cap',4.5))
 
 
-def _frequency(native,options,unused):
+def _frequency(native,options,unused,repository=None):
     material=native.material(options.get('material'))[0]
     return frequency_transfer(native,material)|independent_reference_sweep(native,material)
 
 
-def _survey(native,options,unused):
+def _survey(native,options,unused,repository=None):
     return reconcile_landmarks(native)|{'actual_camera_check':independent_camera_affine(native)}
 
 
-def _timing(native,options,unused):
+def _timing(native,options,unused,repository=None):
     band,sweep,row,_=assign(native,options)
     return timing_report(native,band,sweep,row,options.get('phase_limit_deg',2.9))|{'physical_rows':audit_rows(native,band,sweep)}
 
 
-def _support(native,options,unused):
+def _support(native,options,unused,repository=None):
     band,sweep,_,coil=assign(native,options)
     return support_view(native,band,sweep,coil,options.get('minimum',4))|common_coil_periods(native,band,sweep)
 
 
-def _field(native,options,unused):
+def _field(native,options,unused,repository=None):
     f,d,r,_=assign(native,options)
     return map_field(native,f,d,r,options.get('sample',native.native_points//2))
 
 
-def _track_return(native,options,received):
+def _track_return(native,options,received,repository=None):
     f,d,_,_=assign(native,options)
     return compare_actual_tracks(native,received,f,d,options.get('maximum',.15))
 
 
-def _uncertainty(native,options,unused):
+def _uncertainty(native,options,unused,repository=None):
     f=native.band(options.get('band'))[0]
     return propagation(native,f,options.get('fit'),options.get('polygon_mm'),
                        options.get('probability',.95),options.get('uncertainty_mode','all observable cells'))
 
 
-def _spatial_residual(native,options,unused):
+def _spatial_residual(native,options,unused,repository=None):
     f=native.band(options.get('band'))[0]
     return held_residual_image(native,f,options.get('fit'),options.get('minimum',3))
 
 
-def _known_forward(native,options,unused):
+def _known_forward(native,options,unused,repository=None):
     f,d,_,c=assign(native,options)
     return predict_native(native,f,d,c,options.get('placements'))
 
 
-def _same_reference(native,options,unused):
+def _same_reference(native,options,unused,repository=None):
     chosen=native.material(options.get('material'))[0]
     return combined_reference(native,chosen,options.get('maximum',3.5)).public()
 
 
-def _material_return(native,options,received):
+def _material_return(native,options,received,repository=None):
     f=native.band(options.get('band'))[0]
     chosen=native.material(options.get('material'))[0]
     return transferred_reference(native,received,f,chosen,options.get('maximum',3.7))
 
 
-def _phase_material(native,options,unused):
+def _phase_material(native,options,unused,repository=None):
     f=native.band(options.get('band'))[0]
     chosen=native.material(options.get('material'))[0]
     observed=harmonic_relaxation(native,f,chosen,options.get('through',11))
@@ -327,12 +329,12 @@ def _phase_material(native,options,unused):
     return observed
 
 
-def _motion(native,options,received):
+def _motion(native,options,received,repository=None):
     f=native.band(options.get('band'))[0]
     return translation_diagnostic(native,received,f,options.get('fit'),options.get('maximum',1.8))
 
 
-def _stopband(native,options,unused):
+def _stopband(native,options,unused,repository=None):
     f,d,r,c=assign(native,options)
     count=integer(options.get('upper',1),'Excluded low harmonic count',1,4)
     return compare_stopband(native,f,options.get('fit'),count)|{
@@ -353,7 +355,7 @@ def execute(repository,submitted):
     request=Command.read(submitted)
     current=repository.open_original(request.primary)
     secondary=None if request.secondary is None else repository.open_original(request.secondary)
-    details=DISPATCH[request.operation.id](current,request.settings,secondary)
+    details=DISPATCH[request.operation.id](current,request.settings,secondary,repository)
     basic={'operation':request.operation.public(),
            'originals':[{'identity':x.id,'source_sha256':x.content,'real_visit':x.visit,'physical_datum':x.datum,'source_kind':x.native_kind}
                         for x in (current,secondary) if x is not None]}

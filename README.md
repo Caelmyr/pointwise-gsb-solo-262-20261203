@@ -28,13 +28,22 @@ Open the tagged sheet, or choose **Acquisitions** and import an exact native ind
 | **Material calibration** | Separate physically weighed standards fit the material response width, relaxation and gain. Real held directions are used to qualify the result. |
 | **Direct moment image** | Maps native induction divided by signed measured local x velocity and coil response to physical millimetres. Low-speed samples stay withheld. |
 | **Relaxation recovery** | Applies bounded causal recovery using the independent material standard and supported harmonics, then maps the restored induction to the measured plane. |
-| **Quantitative mass** | Two-material nonnegative spatial inversion using actual native time responses and untouched receiver sweeps. Physical area and section settings measure the same image. |
+| **Quantitative mass** | Two-material nonnegative spatial inversion using actual native time responses and untouched receiver sweeps. Physical area and section settings measure the same image. When independent Hall seat originals are retained, the **Actual physical seat ledger** converts the apparent marker position and mass into physical seat intervals with the work-card off-axis field model, compares the west and east calibration tracks, and reads the same-shift service excitation field. |
 | **Frequency separation** | Reconstructs a common material image using actual training frequencies, then forecasts the genuine held 6750 Hz specimen sweep in the teaching file. |
 | **Independent return** | Compare the tagged sheet to **Second visit · separately measured tagged sheet** or to the moved-material drawer. Both visits refit their own measured geometry and standards. The other visit's unused raw pickup waveforms and the common spatially resolved image inform the result. |
 
 Supporting checks examine true coil overlap, native clock and alias support, the independent camera survey, local point-spread response, local coefficient uncertainty, measured receiver stopband information, material-standard transfer and diagnostic specimen translation. The main report and numerical image carry the actual independent witness fields and conditions.
 
-Select **Save result**, name it, then open it in **Saved findings**. **Recalculate** runs the exact recipe from retained original bytes. Evidence ZIPs preserve those originals and the numerical measurement. Mapped results include the physical annotated PNG, coordinate CSV, exact value and support arrays and coordinate axes. The saved library can verify an evidence ZIP and independently reproduce its result.
+### Actual physical seat ledger
+
+The native map localizes each edge marker only at an **apparent** seat. The seat ledger adds the independent off-axis Hall calibration tracks (`.npz` originals with their own real clock, stage x/y, two-axis raw codes, support, zero codes and mT/code) and the independent service-excitation readbacks. Import them through **Acquisitions**, then open the seat-ledger controls inside **Quantitative mass**.
+
+- Only one calibration track is locked per shift. A locked west track can only sign the west seat; the east seat is explicitly reported as owed, and vice versa. The opposite track may be evaluated for a same-plate comparison, but its raw codes never sign the locked shift.
+- The work-card off-axis model `q(x)=bW·fW(x)+bE·fE(x)` converts the apparent position into a physical x interval inside the seat window. Coefficients without a real reading keep the ±0.95 mT mechanical amplitude bound; measured residuals use the ±0.008 mT verification bound. Physical mass is the apparent mass rescaled by the normal receiver sensitivity over the whole compatible physical interval.
+- The service excitation uses only supported Hall codes between 0.040 and 0.075 s after that piece's own trigger, minus that piece's independent open-fixture zero mean. A negative or sub-+0.55 mT field is rejected; a missing piece, wrong scan, wrong seat or unsupported window is reported as pending, never signed from another pocket's or another instant's codes.
+- The optional same-plate return recheck uses the second native bag with its own paired tracks and excitation pieces, so a saved finding can be independently re-scanned after reopening. Reversed fields and cross-boundary physical seats are rejected rather than signed.
+
+Select **Save result**, name it, then open it in **Saved findings**. **Recalculate** runs the exact recipe from retained original bytes. Evidence ZIPs preserve those originals, the independent Hall seat originals, any same-plate return capture and the numerical measurement. Mapped results include the physical annotated PNG, coordinate CSV, exact value and support arrays and coordinate axes. The saved library can verify an evidence ZIP and independently reproduce its result.
 
 ## Native format
 
